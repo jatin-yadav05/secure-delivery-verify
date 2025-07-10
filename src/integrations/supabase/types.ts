@@ -14,16 +14,229 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      delivery_events: {
+        Row: {
+          created_at: string
+          description: string
+          event_type: string
+          id: string
+          metadata: Json | null
+          order_id: string
+          user_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          description: string
+          event_type: string
+          id?: string
+          metadata?: Json | null
+          order_id: string
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          description?: string
+          event_type?: string
+          id?: string
+          metadata?: Json | null
+          order_id?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "delivery_events_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      orders: {
+        Row: {
+          agent_id: string | null
+          created_at: string
+          customer_id: string
+          customer_name: string
+          customer_phone: string
+          delivered_at: string | null
+          delivery_address: string
+          gps_location: Json | null
+          id: string
+          items: Json
+          order_number: string
+          status: Database["public"]["Enums"]["order_status"]
+          total_amount: number | null
+          updated_at: string
+        }
+        Insert: {
+          agent_id?: string | null
+          created_at?: string
+          customer_id: string
+          customer_name: string
+          customer_phone: string
+          delivered_at?: string | null
+          delivery_address: string
+          gps_location?: Json | null
+          id?: string
+          items?: Json
+          order_number: string
+          status?: Database["public"]["Enums"]["order_status"]
+          total_amount?: number | null
+          updated_at?: string
+        }
+        Update: {
+          agent_id?: string | null
+          created_at?: string
+          customer_id?: string
+          customer_name?: string
+          customer_phone?: string
+          delivered_at?: string | null
+          delivery_address?: string
+          gps_location?: Json | null
+          id?: string
+          items?: Json
+          order_number?: string
+          status?: Database["public"]["Enums"]["order_status"]
+          total_amount?: number | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      otp_verifications: {
+        Row: {
+          attempts: number | null
+          created_at: string
+          customer_id: string
+          expires_at: string
+          id: string
+          is_verified: boolean | null
+          order_id: string
+          otp_code: string
+          verified_at: string | null
+        }
+        Insert: {
+          attempts?: number | null
+          created_at?: string
+          customer_id: string
+          expires_at: string
+          id?: string
+          is_verified?: boolean | null
+          order_id: string
+          otp_code: string
+          verified_at?: string | null
+        }
+        Update: {
+          attempts?: number | null
+          created_at?: string
+          customer_id?: string
+          expires_at?: string
+          id?: string
+          is_verified?: boolean | null
+          order_id?: string
+          otp_code?: string
+          verified_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "otp_verifications_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          agent_id: string | null
+          created_at: string
+          full_name: string
+          id: string
+          phone: string | null
+          role: Database["public"]["Enums"]["user_role"]
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          agent_id?: string | null
+          created_at?: string
+          full_name: string
+          id?: string
+          phone?: string | null
+          role?: Database["public"]["Enums"]["user_role"]
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          agent_id?: string | null
+          created_at?: string
+          full_name?: string
+          id?: string
+          phone?: string | null
+          role?: Database["public"]["Enums"]["user_role"]
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      qr_codes: {
+        Row: {
+          agent_id: string
+          created_at: string
+          expires_at: string
+          id: string
+          is_used: boolean | null
+          order_id: string
+          qr_data: string
+        }
+        Insert: {
+          agent_id: string
+          created_at?: string
+          expires_at: string
+          id?: string
+          is_used?: boolean | null
+          order_id: string
+          qr_data: string
+        }
+        Update: {
+          agent_id?: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          is_used?: boolean | null
+          order_id?: string
+          qr_data?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "qr_codes_order_id_fkey"
+            columns: ["order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      get_user_role: {
+        Args: { user_uuid: string }
+        Returns: Database["public"]["Enums"]["user_role"]
+      }
     }
     Enums: {
-      [_ in never]: never
+      order_status:
+        | "pending"
+        | "assigned"
+        | "in_transit"
+        | "qr_generated"
+        | "delivered"
+        | "verified"
+      user_role: "admin" | "agent" | "customer"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -150,6 +363,16 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      order_status: [
+        "pending",
+        "assigned",
+        "in_transit",
+        "qr_generated",
+        "delivered",
+        "verified",
+      ],
+      user_role: ["admin", "agent", "customer"],
+    },
   },
 } as const

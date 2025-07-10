@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { Shield, Truck, Scan, BarChart3, Menu, X } from 'lucide-react';
+import { Shield, Truck, Scan, BarChart3, Menu, X, LogOut, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { useAuth } from '@/hooks/useAuth';
+import { useToast } from '@/hooks/use-toast';
 
 interface NavigationProps {
   currentView: string;
@@ -9,6 +11,24 @@ interface NavigationProps {
 }
 
 const Navigation = ({ currentView, onViewChange }: NavigationProps) => {
+  const { profile, signOut } = useAuth();
+  const { toast } = useToast();
+
+  const handleSignOut = async () => {
+    const { error } = await signOut();
+    if (error) {
+      toast({
+        title: 'Error',
+        description: error.message,
+        variant: 'destructive',
+      });
+    } else {
+      toast({
+        title: 'Signed Out',
+        description: 'You have been signed out successfully.',
+      });
+    }
+  };
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   const navItems = [
@@ -104,7 +124,16 @@ const Navigation = ({ currentView, onViewChange }: NavigationProps) => {
                     </div>
                   </div>
                   <h2 className="text-xl font-bold">Secure Delivery</h2>
-                  <p className="text-sm text-muted-foreground">Choose your role</p>
+                  <p className="text-sm text-muted-foreground">Welcome, {profile?.full_name}</p>
+                  <Button
+                    onClick={handleSignOut}
+                    variant="outline"
+                    size="sm"
+                    className="mt-2"
+                  >
+                    <LogOut className="h-4 w-4 mr-2" />
+                    Sign Out
+                  </Button>
                 </div>
                 
                 {navItems.map((item) => {

@@ -3,50 +3,36 @@ import { Shield, Package, QrCode, Users, AlertCircle, CheckCircle, Clock } from 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-
-interface Order {
-  id: string;
-  customerName: string;
-  address: string;
-  items: string[];
-  status: 'pending' | 'in-transit' | 'delivered' | 'verified';
-  qrGenerated: boolean;
-  deliveryTime?: string;
-}
+import { useAuth } from '@/hooks/useAuth';
+import { useOrders, Order } from '@/hooks/useOrders';
+import { useToast } from '@/hooks/use-toast';
+import QRCode from 'qrcode';
 
 const DeliveryDashboard = () => {
-  const [orders] = useState<Order[]>([
-    {
-      id: 'ORD-2024-001',
-      customerName: 'Sarah Johnson',
-      address: '123 Oak Street, Downtown',
-      items: ['Smartphone', 'Wireless Earbuds'],
-      status: 'in-transit',
-      qrGenerated: false
-    },
-    {
-      id: 'ORD-2024-002',
-      customerName: 'Mike Chen',
-      address: '456 Pine Avenue, Eastside',
-      items: ['Laptop', 'Mouse'],
-      status: 'pending',
-      qrGenerated: false
-    },
-    {
-      id: 'ORD-2024-003',
-      customerName: 'Emma Davis',
-      address: '789 Maple Drive, Westend',
-      items: ['Tablet', 'Case'],
-      status: 'verified',
-      qrGenerated: true,
-      deliveryTime: '2:30 PM'
-    }
-  ]);
-
+  const { profile } = useAuth();
+  const { orders, loading, generateQR } = useOrders(profile?.user_id, profile?.role);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const { toast } = useToast();
 
-  const generateQRCode = (order: Order) => {
-    setSelectedOrder(order);
+  const generateQRCode = async (order: Order) => {
+    try {
+      const result = await generateQR(order.id);
+      const qrUrl = await QRCode.toDataURL(result.qrData);
+      setQrDataUrl(qrUrl);
+      setSelectedOrder(order);
+      
+      toast({
+        title: 'QR Code Generated',
+        description: 'Show this QR code to the customer for verification',
+      });
+    } catch (error: any) {
+      toast({
+        title: 'Error',
+        description: error.message,
+        variant: 'destructive',
+      });
+    }
   };
 
   const getStatusIcon = (status: string) => {
@@ -109,7 +95,7 @@ const DeliveryDashboard = () => {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm text-muted-foreground">Total Orders</p>
-                  <p className="text-2xl font-bold">12</p>
+                  <p className="text-2xl font-bold">{orders.length}</p>
                 </div>
                 <Package className="h-8 w-8 text-primary" />
               </div>
@@ -120,8 +106,10 @@ const DeliveryDashboard = () => {
             <CardContent className="p-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-sm text-muted-foreground">Pending</p>
-                  <p className="text-2xl font-bold text-warning">3</p>
+                  <p className="text-sm text-muted-foreground">In Transit</p>
+                  <p className="text-2xl font-bold text-warning">
+                    {orders.filter(o => o.status === 'in_transit').length}
+                  </p>
                 </div>
                 <Clock className="h-8 w-8 text-warning" />
               </div>
@@ -133,7 +121,9 @@ const DeliveryDashboard = () => {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm text-muted-foreground">Verified</p>
-                  <p className="text-2xl font-bold text-success">8</p>
+                  <p className="text-2xl font-bold text-success">
+                    {orders.filter(o => o.status === 'verified').length}
+                  </p>
                 </div>
                 <CheckCircle className="h-8 w-8 text-success" />
               </div>
@@ -145,7 +135,9 @@ const DeliveryDashboard = () => {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm text-muted-foreground">Success Rate</p>
-                  <p className="text-2xl font-bold text-accent">96%</p>
+                  <p className="text-2xl font-bold text-accent">
+                    {orders.length > 0 ? Math.round((orders.filter(o => o.status === 'verified').length / orders.length) * 100) : 0}%
+                  </p>
                 </div>
                 <Shield className="h-8 w-8 text-accent" />
               </div>
@@ -165,43 +157,57 @@ const DeliveryDashboard = () => {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {orders.map((order) => (
-              <div
-                key={order.id}
-                className="flex items-center justify-between p-4 border rounded-lg hover:bg-muted/50 transition-all duration-200"
-              >
-                <div className="flex items-center gap-4">
-                  {getStatusIcon(order.status)}
-                  <div>
-                    <h3 className="font-semibold">{order.id}</h3>
-                    <p className="text-sm text-muted-foreground">{order.customerName}</p>
-                    <p className="text-xs text-muted-foreground">{order.address}</p>
+            {loading ? (
+              <div className="flex justify-center p-8">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+              </div>
+            ) : orders.length === 0 ? (
+              <div className="text-center p-8 text-muted-foreground">
+                No orders assigned to you yet.
+              </div>
+            ) : (
+              orders.map((order) => (
+                <div
+                  key={order.id}
+                  className="flex items-center justify-between p-4 border rounded-lg hover:bg-muted/50 transition-all duration-200"
+                >
+                  <div className="flex items-center gap-4">
+                    {getStatusIcon(order.status)}
+                    <div>
+                      <h3 className="font-semibold">{order.order_number}</h3>
+                      <p className="text-sm text-muted-foreground">{order.customer_name}</p>
+                      <p className="text-xs text-muted-foreground">{order.delivery_address}</p>
+                    </div>
                   </div>
-                </div>
-                
-                <div className="flex items-center gap-4">
-                  <div className="text-right">
-                    <p className="text-sm font-medium">{order.items.join(', ')}</p>
-                    {order.deliveryTime && (
-                      <p className="text-xs text-success">Delivered at {order.deliveryTime}</p>
+                  
+                  <div className="flex items-center gap-4">
+                    <div className="text-right">
+                      <p className="text-sm font-medium">
+                        {Array.isArray(order.items) ? order.items.map(item => item.name || item).join(', ') : 'Items loading...'}
+                      </p>
+                      {order.delivered_at && (
+                        <p className="text-xs text-success">
+                          Delivered at {new Date(order.delivered_at).toLocaleTimeString()}
+                        </p>
+                      )}
+                    </div>
+                    {getStatusBadge(order.status)}
+                    
+                    {order.status === 'in_transit' && (
+                      <Button 
+                        variant="secure" 
+                        size="sm"
+                        onClick={() => generateQRCode(order)}
+                        className="ml-2"
+                      >
+                        <QrCode className="h-4 w-4 mr-2" />
+                        Generate QR
+                      </Button>
                     )}
                   </div>
-                  {getStatusBadge(order.status)}
-                  
-                  {order.status === 'in-transit' && !order.qrGenerated && (
-                    <Button 
-                      variant="secure" 
-                      size="sm"
-                      onClick={() => generateQRCode(order)}
-                      className="ml-2"
-                    >
-                      <QrCode className="h-4 w-4 mr-2" />
-                      Generate QR
-                    </Button>
-                  )}
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </CardContent>
         </Card>
 
@@ -220,11 +226,15 @@ const DeliveryDashboard = () => {
             <CardContent className="space-y-6">
               <div className="flex justify-center">
                 <div className="p-8 bg-background border-2 border-dashed border-primary rounded-lg">
-                  <div className="w-48 h-48 bg-gradient-primary rounded-lg flex items-center justify-center text-primary-foreground text-lg font-bold shadow-glow">
-                    QR CODE
-                    <br />
-                    {selectedOrder.id}
-                  </div>
+                  {qrDataUrl ? (
+                    <img src={qrDataUrl} alt="QR Code" className="w-48 h-48" />
+                  ) : (
+                    <div className="w-48 h-48 bg-gradient-primary rounded-lg flex items-center justify-center text-primary-foreground text-lg font-bold shadow-glow">
+                      QR CODE
+                      <br />
+                      {selectedOrder.order_number}
+                    </div>
+                  )}
                 </div>
               </div>
               
