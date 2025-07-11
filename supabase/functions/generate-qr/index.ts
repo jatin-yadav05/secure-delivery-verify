@@ -37,13 +37,24 @@ serve(async (req) => {
     // Verify user is an agent and order is assigned to them
     const { data: order, error: orderError } = await supabaseClient
       .from('orders')
-      .select('*, profiles!agent_id(role)')
+      .select('*')
       .eq('id', orderId)
       .eq('agent_id', user.id)
       .single();
 
     if (orderError || !order) {
       throw new Error('Order not found or not assigned to you');
+    }
+
+    // Verify user is actually an agent
+    const { data: profile, error: profileError } = await supabaseClient
+      .from('profiles')
+      .select('role')
+      .eq('user_id', user.id)
+      .single();
+
+    if (profileError || !profile || profile.role !== 'agent') {
+      throw new Error('Unauthorized: Agent access required');
     }
 
     // Generate secure QR data
