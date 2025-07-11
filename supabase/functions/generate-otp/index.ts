@@ -29,8 +29,18 @@ serve(async (req) => {
     const { qrData }: OTPRequest = await req.json();
 
     // Parse QR data
-    const orderData = JSON.parse(qrData);
+    let orderData;
+    try {
+      orderData = JSON.parse(qrData);
+    } catch (parseError) {
+      throw new Error('Invalid QR code format - not valid JSON');
+    }
+    
     const { orderId, orderNumber } = orderData;
+    
+    if (!orderId || !orderNumber) {
+      throw new Error('Invalid QR code - missing required order information');
+    }
 
     // Get user from auth
     const { data: { user }, error: authError } = await supabaseClient.auth.getUser();
