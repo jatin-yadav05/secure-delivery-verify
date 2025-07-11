@@ -86,7 +86,7 @@ const CustomerVerification = () => {
 
   const handleVerifyDelivery = async () => {
     try {
-      await verifyOTP(orderDetails?.orderNumber, otpCode);
+      await verifyOTP(orderDetails?.orderId, otpCode);
       setScanStep('complete');
       
       toast({

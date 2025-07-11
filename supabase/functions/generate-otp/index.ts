@@ -100,6 +100,7 @@ serve(async (req) => {
       otpCode,
       expiresAt,
       orderDetails: {
+        orderId: order.id,
         orderNumber: order.order_number,
         customerName: order.customer_name,
         items: order.items,
