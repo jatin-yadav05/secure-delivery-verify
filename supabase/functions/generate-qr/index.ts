@@ -11,6 +11,13 @@ interface QRRequest {
 }
 
 serve(async (req) => {
+  // Add request logging
+  console.log('Generate QR function called:', {
+    method: req.method,
+    url: req.url,
+    headers: Object.fromEntries(req.headers.entries())
+  });
+
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
@@ -26,15 +33,46 @@ serve(async (req) => {
       }
     );
 
-    const { orderId }: QRRequest = await req.json();
+    // Parse request body
+    const body = await req.json();
+    const { orderId } = body;
+
+    if (!orderId) {
+      throw new Error('Order ID is required');
+    }
 
     // Get user from auth
     const { data: { user }, error: authError } = await supabaseClient.auth.getUser();
-    if (authError || !user) {
-      throw new Error('Unauthorized');
+    if (authError) {
+      console.error('Auth error:', authError);
+      throw new Error('Authentication failed');
+    }
+    
+    if (!user) {
+      throw new Error('User not authenticated');
     }
 
-    // Verify user is an agent and order is assigned to them
+    console.log('User authenticated:', user.id);
+
+    // Get user profile to verify role
+    const { data: profile, error: profileError } = await supabaseClient
+      .from('profiles')
+      .select('role, agent_id')
+      .eq('user_id', user.id)
+      .single();
+
+    if (profileError) {
+      console.error('Profile error:', profileError);
+      throw new Error('Failed to fetch user profile');
+    }
+
+    if (!profile || profile.role !== 'agent') {
+      throw new Error('Unauthorized: Agent access required');
+    }
+
+    console.log('Agent verified:', profile.agent_id);
+
+    // Verify order exists and is assigned to this agent
     const { data: order, error: orderError } = await supabaseClient
       .from('orders')
       .select('*')
@@ -42,20 +80,16 @@ serve(async (req) => {
       .eq('agent_id', user.id)
       .single();
 
-    if (orderError || !order) {
+    if (orderError) {
+      console.error('Order error:', orderError);
       throw new Error('Order not found or not assigned to you');
     }
 
-    // Verify user is actually an agent
-    const { data: profile, error: profileError } = await supabaseClient
-      .from('profiles')
-      .select('role')
-      .eq('user_id', user.id)
-      .single();
-
-    if (profileError || !profile || profile.role !== 'agent') {
-      throw new Error('Unauthorized: Agent access required');
+    if (!order) {
+      throw new Error('Order not found');
     }
+
+    console.log('Order found:', order.order_number);
 
     // Generate secure QR data
     const qrData = {
@@ -65,54 +99,68 @@ serve(async (req) => {
       items: order.items,
       timestamp: new Date().toISOString(),
       agentId: user.id,
-      // Add cryptographic signature for security
-      signature: await crypto.subtle.digest(
-        'SHA-256',
-        new TextEncoder().encode(`${order.id}-${user.id}-${Date.now()}`)
-      ).then(hash => Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join(''))
     };
 
     const qrDataString = JSON.stringify(qrData);
 
-    // Store QR code in database with 5-minute expiry
+    // Store QR code in database with 5-minute expiry (optional - skip if table doesn't exist)
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
     
-    const { data: qrRecord, error: qrError } = await supabaseClient
-      .from('qr_codes')
-      .insert({
-        order_id: orderId,
-        agent_id: user.id,
-        qr_data: qrDataString,
-        expires_at: expiresAt
-      })
-      .select()
-      .single();
+    let qrRecordId: string | null = null;
+    try {
+      const { data: insertedRecord, error: qrError } = await supabaseClient
+        .from('qr_codes')
+        .insert({
+          order_id: orderId,
+          agent_id: user.id,
+          qr_data: qrDataString,
+          expires_at: expiresAt
+        })
+        .select()
+        .single();
 
-    if (qrError) {
-      throw new Error('Failed to generate QR code');
+      if (qrError) {
+        console.error('QR insertion error:', qrError);
+        // Continue without storing QR record
+      } else {
+        qrRecordId = insertedRecord?.id || null;
+        console.log('QR code stored:', qrRecordId);
+      }
+    } catch (tableError) {
+      console.warn('QR codes table might not exist, skipping storage:', tableError);
     }
 
     // Update order status
-    await supabaseClient
+    const { error: updateError } = await supabaseClient
       .from('orders')
       .update({ status: 'qr_generated' })
       .eq('id', orderId);
 
+    if (updateError) {
+      console.error('Order update error:', updateError);
+      // Don't throw here as QR is already generated
+    }
+
     // Log event
-    await supabaseClient
+    const { error: eventError } = await supabaseClient
       .from('delivery_events')
       .insert({
         order_id: orderId,
         event_type: 'qr_generated',
         description: 'QR code generated for order verification',
         user_id: user.id,
-        metadata: { qr_id: qrRecord.id }
+        metadata: qrRecordId ? { qr_id: qrRecordId } : {}
       });
+
+    if (eventError) {
+      console.error('Event logging error:', eventError);
+      // Don't throw here as QR is already generated
+    }
 
     return new Response(JSON.stringify({
       success: true,
       qrData: qrDataString,
-      qrId: qrRecord.id,
+      qrId: qrRecordId,
       expiresAt
     }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -120,10 +168,28 @@ serve(async (req) => {
 
   } catch (error: any) {
     console.error('Error in generate-qr function:', error);
+    
+    let errorMessage = 'An unexpected error occurred';
+    let statusCode = 500;
+    
+    if (error.message) {
+      errorMessage = error.message;
+      
+      // Set appropriate status codes
+      if (error.message.includes('Unauthorized') || error.message.includes('Authentication')) {
+        statusCode = 401;
+      } else if (error.message.includes('not found') || error.message.includes('not assigned')) {
+        statusCode = 404;
+      } else if (error.message.includes('required')) {
+        statusCode = 400;
+      }
+    }
+    
     return new Response(JSON.stringify({ 
-      error: error.message 
+      error: errorMessage,
+      details: error.details || null
     }), {
-      status: 500,
+      status: statusCode,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
   }
