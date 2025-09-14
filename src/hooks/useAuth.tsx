@@ -24,7 +24,6 @@ export const useAuth = () => {
     // Set up auth state listener
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (event, session) => {
-        console.log('Auth state changed:', event, session?.user?.id);
         setSession(session);
         setUser(session?.user ?? null);
         
@@ -39,9 +38,7 @@ export const useAuth = () => {
                 .single();
               
               if (error) {
-                console.error('Error fetching profile:', error);
               } else {
-                console.log('Profile loaded:', profileData);
                 setProfile(profileData);
               }
             } catch (err) {

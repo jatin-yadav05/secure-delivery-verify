@@ -70,7 +70,7 @@ const HomePage = ({ onViewChange }: HomePageProps) => {
   ];
 
   return (
-    <div className="min-h-screen bg-gradient-subtle">
+    <div className="min-h-screen mt-28 bg-gradient-subtle">
       {/* Hero Section */}
       <div className="relative overflow-hidden">
         <div className="max-w-7xl mx-auto px-6 pt-20 pb-16">
