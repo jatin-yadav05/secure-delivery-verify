@@ -15,7 +15,7 @@ serve(async (req) => {
   console.log('Generate QR function called:', {
     method: req.method,
     url: req.url,
-    headers: Object.fromEntries(req.headers.entries())
+    hasAuth: !!req.headers.get('Authorization')
   });
 
   if (req.method === 'OPTIONS') {
@@ -23,12 +23,24 @@ serve(async (req) => {
   }
 
   try {
+    const authHeader = req.headers.get('Authorization');
+    if (!authHeader) {
+      console.error('No Authorization header found');
+      return new Response(
+        JSON.stringify({ error: 'No Authorization header provided' }),
+        { 
+          status: 401, 
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
+        }
+      );
+    }
+
     const supabaseClient = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
       Deno.env.get('SUPABASE_ANON_KEY') ?? '',
       {
         global: {
-          headers: { Authorization: req.headers.get('Authorization')! },
+          headers: { Authorization: authHeader },
         },
       }
     );
@@ -45,11 +57,24 @@ serve(async (req) => {
     const { data: { user }, error: authError } = await supabaseClient.auth.getUser();
     if (authError) {
       console.error('Auth error:', authError);
-      throw new Error('Authentication failed');
+      return new Response(
+        JSON.stringify({ error: `Authentication failed: ${authError.message}` }),
+        { 
+          status: 401, 
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
+        }
+      );
     }
     
     if (!user) {
-      throw new Error('User not authenticated');
+      console.error('No user found in session');
+      return new Response(
+        JSON.stringify({ error: 'User not authenticated' }),
+        { 
+          status: 401, 
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
+        }
+      );
     }
 
     console.log('User authenticated:', user.id);
