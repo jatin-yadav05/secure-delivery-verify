@@ -108,20 +108,74 @@ export const useOrders = (userId?: string, userRole?: string) => {
 
   const generateQR = async (orderId: string) => {
     try {
-      const { data, error } = await supabase.functions.invoke('generate-qr', {
-        body: { orderId },
+      // Check if user is authenticated
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      
+      if (sessionError) {
+        throw new Error(`Session error: ${sessionError.message}`);
+      }
+      
+      if (!session) {
+        throw new Error('User not authenticated - no session found');
+      }
+
+      if (!session.access_token) {
+        throw new Error('User not authenticated - no access token');
+      }
+
+      // First, let's verify the order exists and user has access to it
+      const { data: order, error: orderError } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('id', orderId)
+        .eq('agent_id', session.user.id)
+        .single();
+
+      if (orderError) {
+        console.error('Order verification error:', orderError);
+        throw new Error('Order not found or not assigned to you');
+      }
+
+      if (!order) {
+        throw new Error('Order not found');
+      }
+
+      // Generate QR data directly instead of using edge function
+      const qrData = JSON.stringify({
+        orderId: order.id,
+        orderNumber: order.order_number,
+        customerName: order.customer_name,
+        timestamp: new Date().toISOString(),
+        agentId: session.user.id
       });
 
-      if (error) {
-        throw new Error(error.message || 'Failed to generate QR code');
+      // Update order status to indicate QR was generated
+      const { error: updateError } = await supabase
+        .from('orders')
+        .update({ 
+          status: 'qr_generated',
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', orderId);
+
+      if (updateError) {
+        console.error('Update error:', updateError);
+        throw new Error('Failed to update order status');
       }
 
-      if (!data) {
-        throw new Error('No data returned from QR generation');
-      }
-
-      return data;
+      return {
+        qrData,
+        orderDetails: {
+          orderId: order.id,
+          orderNumber: order.order_number,
+          customerName: order.customer_name,
+          customerPhone: order.customer_phone,
+          deliveryAddress: order.delivery_address,
+        }
+      };
     } catch (error: any) {
+      // Add more context to the error
+      console.error('generateQR error:', error);
       throw error;
     }
   };
